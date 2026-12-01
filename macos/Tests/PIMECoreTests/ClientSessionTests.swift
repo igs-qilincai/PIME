@@ -141,6 +141,59 @@ private let guid = "{F80736AA-28DB-423A-92C9-5540F501C939}"
         #expect(session.state.compositionString == "")
     }
 
+    @Test func suspendedSessionResumesOnTheNextRequest() {
+        let transport = FakeTransport()
+        let session = ClientSession(guid: guid, transport: transport)
+        _ = session.activate()
+        _ = session.suspend()
+        _ = session.suspend()
+        #expect(transport.methods == ["init", "onActivate", "onKeyboardStatusChanged"])
+        #expect(transport.requests[2]["opened"] as? Bool == false)
+
+        let result = session.keyDown(key(0x09), tfModifiers: 0)
+        #expect(transport.methods.suffix(2) == ["onKeyboardStatusChanged", "filterKeyDown"])
+        #expect(transport.requests[3]["opened"] as? Bool == true)
+        #expect(result.replies.count == 2)
+        _ = session.keyDown(key(0x09), tfModifiers: 0)
+        #expect(transport.methods.count == 6)
+    }
+
+    @Test func activationResumesASuspendedSession() {
+        let transport = FakeTransport()
+        transport.replies["onKeyboardStatusChanged"] = ["addButton": [["id": "settings", "type": "menu"]]]
+        let session = ClientSession(guid: guid, transport: transport)
+        _ = session.activate()
+        _ = session.suspend()
+        let replies = session.activate()
+        #expect(replies.count == 1)
+        #expect(transport.requests.last?["opened"] as? Bool == true)
+        #expect(session.buttons.map(\.id) == ["settings"])
+        #expect(session.activate().isEmpty)
+    }
+
+    @Test func nothingToSuspendBeforeActivationOrAfterBackendRestart() {
+        let transport = FakeTransport()
+        let session = ClientSession(guid: guid, transport: transport)
+        #expect(session.suspend().isEmpty)
+        _ = session.activate()
+        transport.generation += 1
+        transport.requests = []
+        #expect(session.suspend().isEmpty)
+        #expect(transport.requests.isEmpty)
+    }
+
+    @Test func suspendedSessionReinitializesAfterBackendRestart() {
+        let transport = FakeTransport()
+        let session = ClientSession(guid: guid, transport: transport)
+        _ = session.activate()
+        _ = session.suspend()
+        transport.generation += 1
+        transport.requests = []
+        _ = session.keyDown(key(0x09), tfModifiers: 0)
+        // onActivate starts the engine of a new backend.
+        #expect(transport.methods == ["init", "onActivate", "filterKeyDown"])
+    }
+
     @Test func failedInitIsRetried() {
         let transport = FakeTransport()
         transport.failing = ["init"]

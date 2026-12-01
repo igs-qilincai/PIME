@@ -50,6 +50,8 @@ public final class ClientSession {
     private var nextSeqNum = 0
     private var initializedGeneration: Int?
     private var isActivated = false
+    /// The backend released the input method engine of this client.
+    private var isSuspended = false
 
     public var requestTimeout: TimeInterval = 2
     /// The first request starts Python and loads the input method.
@@ -70,6 +72,28 @@ public final class ClientSession {
             if call("onActivate", ["isKeyboardOpen": true], into: &replies) == nil {
                 isActivated = false
             }
+        } else if isSuspended {
+            // Bring the engine back now: the input menu shows its buttons.
+            _ = resume(into: &replies)
+        }
+        return replies
+    }
+
+    /// Lets the backend release the engine of this client while it is not
+    /// used, like closing the keyboard on Windows. The backend remembers the
+    /// modes and the next request brings the engine back.
+    ///
+    /// InputMethodKit keeps the controllers of clients which are long gone,
+    /// and each chewing engine holds three open files, so the backend runs
+    /// out of file descriptors if every client keeps its engine.
+    public func suspend() -> [BackendReply] {
+        var replies: [BackendReply] = []
+        // Nothing to release in a backend which does not know this client.
+        guard isActivated, !isSuspended, initializedGeneration == transport.generation else {
+            return replies
+        }
+        if call("onKeyboardStatusChanged", ["opened": false], into: &replies) != nil {
+            isSuspended = true
         }
         return replies
     }
@@ -165,7 +189,24 @@ public final class ClientSession {
             // onActivate is part of the initialization if it was activated.
             if method == "onActivate" { return replies.last }
         }
+        if method != "onKeyboardStatusChanged" {
+            guard resume(into: &replies) else { return nil }
+        }
         return send(method, fields, timeout: requestTimeout, into: &replies)
+    }
+
+    /// Brings back the engine released by suspend().
+    private func resume(into replies: inout [BackendReply]) -> Bool {
+        guard isSuspended else { return true }
+        transport.ensureRunning()
+        if initializedGeneration != transport.generation {
+            // A new backend process starts the engine when it is activated.
+            return initialize(into: &replies)
+        }
+        guard send("onKeyboardStatusChanged", ["opened": true], timeout: requestTimeout,
+                   into: &replies) != nil else { return false }
+        isSuspended = false
+        return true
     }
 
     private func initialize(into replies: inout [BackendReply]) -> Bool {
@@ -173,6 +214,7 @@ public final class ClientSession {
         state = CompositionState()
         buttons = []
         preservedKeys = []
+        isSuspended = false
         let generation = transport.generation
         let fields: [String: Any] = [
             "id": guid,

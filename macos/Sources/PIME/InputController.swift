@@ -38,8 +38,9 @@ final class InputController: IMKInputController {
 
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
-        // The backend keeps the state of each client, so this only does
-        // something the first time. Focus changes do not reset the mode.
+        // The backend keeps the state of each client, so the first time
+        // activates it and later ones bring back the engine released in
+        // deactivateServer(). Focus changes do not reset the mode.
         apply(session.activate(), client: sender)
     }
 
@@ -47,6 +48,7 @@ final class InputController: IMKInputController {
         commitComposition(sender)
         CandidatePanel.shared.hide()
         MessagePanel.shared.hide()
+        apply(session.suspend(), client: sender)
         super.deactivateServer(sender)
     }
 
@@ -181,7 +183,8 @@ final class InputController: IMKInputController {
 
     /// Returns the text to show if the reply changes the mode icon.
     private func modeChangeLabel(_ reply: BackendReply) -> String? {
-        var changed: String?
+        let before = modeLabels
+        var changedIds: [String] = []
         for button in reply.addedButtons where modeButtonIds.contains(button.id) {
             // Remember the initial state without announcing it.
             modeLabels[button.id] = button.icon.flatMap { modeIconLabels[($0 as NSString).lastPathComponent] }
@@ -192,9 +195,11 @@ final class InputController: IMKInputController {
                   let label = modeIconLabels[(icon as NSString).lastPathComponent],
                   modeLabels[id] != label else { continue }
             modeLabels[id] = label
-            changed = label
+            changedIds.append(id)
         }
-        return changed
+        // A reply may change an icon and change it back, e.g. when the
+        // engine is brought back with the modes it had.
+        return changedIds.last { modeLabels[$0] != before[$0] }.flatMap { modeLabels[$0] }
     }
 
     // MARK: - Menu

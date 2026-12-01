@@ -80,6 +80,22 @@ class ChewingTextServiceTest(unittest.TestCase):
         self.assertIs(self.service.handleRequest(key_request("filterKeyDown", "v"))["return"], False)
         self.assertIsNone(self.service.chewingContext)
 
+    def test_closed_keyboard_releases_the_engine_and_keeps_the_modes(self):
+        self.service.handleRequest({"method": "onActivate", "isKeyboardOpen": True, "seqNum": 0})
+        self.service.toggleLanguageMode()
+        self.assertEqual(self.service.langMode, 0)
+
+        self.service.handleRequest({"method": "onKeyboardStatusChanged", "opened": False, "seqNum": 0})
+        self.assertIsNone(self.service.chewingContext)
+
+        reply = self.service.handleRequest({"method": "onKeyboardStatusChanged", "opened": True, "seqNum": 0})
+        self.assertEqual(self.service.chewingContext.get_ChiEngMode(), 0)
+        self.assertEqual(self.service.langMode, 0)
+        self.assertIn("settings", [button["id"] for button in reply["addButton"]])
+        # The mode icon ends up as it was: nothing to announce.
+        icons = [change["icon"] for change in reply["changeButton"] if "icon" in change]
+        self.assertTrue(icons[-1].endswith("eng.ico"))
+
     def test_simplified_chinese_output(self):
         self.service.handleRequest({"method": "onActivate", "isKeyboardOpen": True, "seqNum": 0})
         item, = [i for i in self.service.onMenu("settings") if i.get("id") == ID_OUTPUT_SIMP_CHINESE]

@@ -132,7 +132,11 @@ Then remove 新酷音 (PIME) from the input sources in System Settings.
   (`python/opencc/pure_opencc.py`) with the same dictionaries and
   algorithm as the OpenCC 1.0.4 build used on Windows.
 * Each InputMethodKit client gets its own backend client, activated once.
-  Focus changes do not reset the Chinese/English mode.
+  Focus changes do not reset the Chinese/English mode. A client which loses
+  the focus closes its keyboard in the backend, so only the focused client
+  holds a libchewing context: InputMethodKit keeps the controllers of
+  clients which are long gone, and the contexts of all of them would use up
+  the file descriptors of the backend.
 * InputMethodKit does not send key up events, so the app sends one right
   after each key down, and turns `flagsChanged` events into modifier key
   down/up events.
